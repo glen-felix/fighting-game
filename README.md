@@ -1,5 +1,9 @@
 # Spiritfall Clash
 
+[![make.fun · best-two-player-fighting-game-20261129-1200](https://make.fun/badge/best-two-player-fighting-game-20261129-1200.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
+[![rank](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/glen-felix/fighting-game/rank.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
+[![reward](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/glen-felix/fighting-game/reward.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
+
 An original two-player fighting game for make.fun's "Make the best two-player
 fighting game" bounty. Two guardian spirits duel on a floating sky-temple at
 dusk: **Kira, the Ember Vixen** — fast, short-ranged, all rush — against
