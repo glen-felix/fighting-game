@@ -1,5 +1,6 @@
 // Spiritfall Clash — the world step: keep fighters inside the stage and out of each
-// other, spawn Boro's Tremor Wave, and decide when a blow connects.
+// other, spawn projectiles (Boro's ground Tremor Wave, Vesper's flying Gale Crescent),
+// and decide when a blow connects.
 // Returns a list of impact events so main.js can answer with hitstop, shake and sound.
 
 import { STAGE_LEFT, STAGE_RIGHT, FLOOR_Y } from './config.js';
@@ -43,11 +44,14 @@ export function spawnProjectiles(fighters, projectiles) {
       projectiles.push({
         owner: f,
         move: f.move,
+        kind: spec.kind,
         x: f.x + f.facing * (f.width / 2 + spec.width / 2 - 6),
         dir: f.facing,
         speed: spec.speed,
         width: spec.width,
         height: spec.height,
+        altitude: spec.altitude,
+        groundOnly: spec.groundOnly,
         life: spec.life,
         hasHit: false,
       });
@@ -59,8 +63,8 @@ function projectileBox(p) {
   return {
     left: p.x - p.width / 2,
     right: p.x + p.width / 2,
-    top: FLOOR_Y - p.height,
-    bottom: FLOOR_Y,
+    top: FLOOR_Y - p.altitude - p.height,
+    bottom: FLOOR_Y - p.altitude,
   };
 }
 
@@ -93,8 +97,10 @@ export function resolveCombat(p1, p2, projectiles) {
     if (!p.hasHit && target.state !== 'down') {
       const box = projectileBox(p);
       const hurt = target.hurtbox();
-      // The wave rolls along the floor: a defender whose feet have left the ground clears it.
-      const cleared = target.y < FLOOR_Y - p.height + 14;
+      // A ground wave rolls along the floor: a defender whose feet have left
+      // the ground clears it. A flying bolt crosses at chest height and
+      // cannot be jumped — it must be blocked or walked away from.
+      const cleared = p.groundOnly && target.y < FLOOR_Y - p.height + 14;
       if (!cleared && boxesOverlap(box, hurt)) {
         p.hasHit = true;
         p.life = 0;

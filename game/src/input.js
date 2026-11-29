@@ -68,7 +68,13 @@ export function menuKeyPressed(code) {
   return pressedThisFrame.has(code);
 }
 
+// One-shot taps for one player's pad, menus and the select screen included:
+// true only on the frame the key (or virtual tap) first goes down.
+export function padTapped(player, action) {
+  return pressedThisFrame.has(KEYMAP[player][action]) || virtualPad[player].tapped[action] === true;
+}
+
 export const CONTROL_LABELS = {
-  p1: { move: 'A / D', jump: 'W', block: 'S', light: 'F', heavy: 'G', special: 'H' },
-  p2: { move: '◀ / ▶', jump: '▲', block: '▼', light: 'K', heavy: 'L', special: ';' },
+  p1: { move: 'A / D', jump: 'W', block: 'S', light: 'F', heavy: 'G', special: 'H', low: 'S + F', air: 'jump, F' },
+  p2: { move: '◀ / ▶', jump: '▲', block: '▼', light: 'K', heavy: 'L', special: ';', low: '▼ + K', air: 'jump, K' },
 };

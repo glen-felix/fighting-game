@@ -1,22 +1,36 @@
 // Spiritfall Clash — match flow and the frame loop.
-// States: title → intro (ROUND n … FIGHT!) → fight → ko → roundEnd → intro … → matchEnd.
-// Hitstop freezes the world but never the rendering; the round clock only runs in fight.
+// States: title → select (both players pick a fighter) → intro (ROUND n … FIGHT!)
+// → fight → ko → intro … → matchEnd. The title's C key toggles a CPU opponent
+// for player 2. Hitstop freezes the world but never the rendering; the round
+// clock only runs in fight.
 
 import { VIEW_WIDTH, VIEW_HEIGHT, ROUND_SECONDS, ROUNDS_TO_WIN, FRAMES_PER_SECOND } from './config.js';
 import { Fighter } from './fighter.js';
-import { readIntents, endInputFrame, menuKeyPressed, installKeyboard, virtualPad } from './input.js';
+import { ROSTER } from './moves.js';
+import { readIntents, endInputFrame, menuKeyPressed, padTapped, installKeyboard, virtualPad } from './input.js';
 import { separateFighters, spawnProjectiles, resolveCombat } from './physics.js';
 import { Effects } from './effects.js';
+import { CpuBrain } from './cpu.js';
 import { drawStage, drawShadow, drawFighter, drawProjectile } from './render.js';
-import { drawHud, drawBanner, drawTitleScreen, drawWinnerScreen } from './ui.js';
+import { drawHud, drawCombo, drawBanner, drawTitleScreen, drawSelectScreen, drawWinnerScreen, SELECT_CARDS } from './ui.js';
 import * as audio from './audio.js';
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 
-const p1 = new Fighter('kira', 380, 1);
-const p2 = new Fighter('boro', 900, -1);
+// The fighters are rebuilt at every character select; the boot pair lets the
+// title screen idle with Kira and Boro on the temple stones.
+let p1 = new Fighter('kira', 380, 1);
+let p2 = new Fighter('boro', 900, -1);
 const fx = new Effects();
+const brain = new CpuBrain();
+
+// One idle preview per roster fighter, standing on the select cards' floors.
+const previews = SELECT_CARDS.map((card, i) => {
+  const f = new Fighter(card.kind, card.x + card.w / 2, i === 2 ? -1 : 1);
+  f.y = card.floor;
+  return f;
+});
 
 const match = {
   state: 'title',
@@ -28,7 +42,18 @@ const match = {
   matchWinner: null,
   projectiles: [],
   koByTimeout: false,
+  cpuMode: false,
+  select: null,
+  previews,
+  combo: { side: null, count: 0, t: 0 },
 };
+
+function buildFighters(kind1, kind2) {
+  p1 = new Fighter(kind1, 380, 1);
+  p2 = new Fighter(kind2, 900, -1);
+  match.p1 = p1;
+  match.p2 = p2;
+}
 
 function resetPositions() {
   p1.reset();
@@ -36,10 +61,37 @@ function resetPositions() {
   match.projectiles = [];
   match.secondsLeft = ROUND_SECONDS;
   match.koByTimeout = false;
+  match.combo = { side: null, count: 0, t: 0 };
+  brain.reset();
 }
 
+function setState(state) {
+  match.state = state;
+  match.stateT = 0;
+}
+
+function enterSelect() {
+  match.select = {
+    p1Cursor: Math.max(0, ROSTER.indexOf(p1.kind)),
+    p2Cursor: Math.max(0, ROSTER.indexOf(p2.kind)),
+    p1Locked: false,
+    p2Locked: false,
+    cpuWaitT: 0,
+    bothT: 0,
+  };
+  setState('select');
+}
+
+// Starting a match always goes through the select screen; the title's Enter
+// key and the debug hook both land here.
 function startMatch() {
   audio.initAudio();
+  enterSelect();
+}
+
+function launchMatch() {
+  const sel = match.select;
+  buildFighters(ROSTER[sel.p1Cursor], ROSTER[sel.p2Cursor]);
   p1.roundWins = 0;
   p2.roundWins = 0;
   match.round = 1;
@@ -48,9 +100,13 @@ function startMatch() {
   setState('intro');
 }
 
-function setState(state) {
-  match.state = state;
-  match.stateT = 0;
+function rematch() {
+  p1.roundWins = 0;
+  p2.roundWins = 0;
+  match.round = 1;
+  match.matchWinner = null;
+  resetPositions();
+  setState('intro');
 }
 
 function endRound(winner, byTimeout) {
@@ -67,8 +123,43 @@ function endRound(winner, byTimeout) {
   audio.soundKo();
 }
 
+function stepSelect() {
+  const sel = match.select;
+  if (menuKeyPressed('KeyT')) {
+    setState('title');
+    return;
+  }
+  if (sel.bothT > 0) {
+    sel.bothT++;
+    if (sel.bothT > 40) launchMatch();
+    return;
+  }
+  if (!sel.p1Locked) {
+    if (padTapped('p1', 'left')) sel.p1Cursor = (sel.p1Cursor + ROSTER.length - 1) % ROSTER.length;
+    if (padTapped('p1', 'right')) sel.p1Cursor = (sel.p1Cursor + 1) % ROSTER.length;
+    if (padTapped('p1', 'light')) sel.p1Locked = true;
+  }
+  if (match.cpuMode) {
+    // The CPU answers a locked player 1 with a different fighter of its own.
+    if (sel.p1Locked && !sel.p2Locked) {
+      sel.cpuWaitT++;
+      if (sel.cpuWaitT > 20) {
+        const others = ROSTER.map((kind, i) => i).filter((i) => i !== sel.p1Cursor);
+        sel.p2Cursor = others[Math.floor(Math.random() * others.length)];
+        sel.p2Locked = true;
+      }
+    }
+  } else if (!sel.p2Locked) {
+    if (padTapped('p2', 'left')) sel.p2Cursor = (sel.p2Cursor + ROSTER.length - 1) % ROSTER.length;
+    if (padTapped('p2', 'right')) sel.p2Cursor = (sel.p2Cursor + 1) % ROSTER.length;
+    if (padTapped('p2', 'light')) sel.p2Locked = true;
+  }
+  if (sel.p1Locked && sel.p2Locked) sel.bothT = 1;
+}
+
 function stepFight() {
   const intents = readIntents();
+  if (match.cpuMode) intents.p2 = brain.think(p2, p1);
   p1.update(intents.p1, p2);
   p2.update(intents.p2, p1);
   separateFighters(p1, p2);
@@ -85,6 +176,20 @@ function stepFight() {
     fx.applyImpact(impact.move, blocked);
     if (blocked) audio.soundBlock();
     else audio.soundHit(impact.move.damage >= 11);
+    if (!blocked) {
+      // Combo bookkeeping: clean hits extend the attacker's string; being
+      // hit clean ends yours. Blocked hits neither build nor break a string.
+      const atkSide = impact.attacker === p1 ? 'p1' : 'p2';
+      const defSide = atkSide === 'p1' ? 'p2' : 'p1';
+      if (match.combo.side === defSide) match.combo = { side: null, count: 0, t: 0 };
+      if (match.combo.side === atkSide) match.combo.count++;
+      else match.combo = { side: atkSide, count: 1, t: 0 };
+      match.combo.t = 55;
+    }
+  }
+  if (match.combo.t > 0) {
+    match.combo.t--;
+    if (match.combo.t === 0) match.combo = { side: null, count: 0, t: 0 };
   }
 
   match.secondsLeft -= 1 / FRAMES_PER_SECOND;
@@ -101,7 +206,11 @@ function step() {
 
   switch (match.state) {
     case 'title':
+      if (menuKeyPressed('KeyC')) match.cpuMode = !match.cpuMode;
       if (menuKeyPressed('Enter')) startMatch();
+      break;
+    case 'select':
+      stepSelect();
       break;
     case 'intro':
       if (match.stateT === 100) audio.soundBell();
@@ -126,7 +235,8 @@ function step() {
     case 'matchEnd':
       p1.update({ block: false }, p2);
       p2.update({ block: false }, p1);
-      if (menuKeyPressed('Enter')) startMatch();
+      if (menuKeyPressed('Enter')) rematch();
+      else if (menuKeyPressed('KeyC')) enterSelect();
       else if (menuKeyPressed('KeyT')) setState('title');
       break;
   }
@@ -143,27 +253,37 @@ function render(time) {
   ctx.scale(1.15, 1.15);
   ctx.translate(-VIEW_WIDTH / 2, -VIEW_HEIGHT);
   drawStage(ctx, time);
-  for (const p of match.projectiles) drawProjectile(ctx, p);
-  drawShadow(ctx, p1);
-  drawShadow(ctx, p2);
-  // The fighter further back (leftmost when overlapping) draws first.
-  const order = p1.x <= p2.x ? [p1, p2] : [p2, p1];
-  for (const f of order) drawFighter(ctx, f, time);
-  fx.draw(ctx);
+  if (match.state !== 'select') {
+    for (const p of match.projectiles) drawProjectile(ctx, p);
+    drawShadow(ctx, p1);
+    drawShadow(ctx, p2);
+    // The fighter further back (leftmost when overlapping) draws first.
+    const order = p1.x <= p2.x ? [p1, p2] : [p2, p1];
+    for (const f of order) drawFighter(ctx, f, time);
+    fx.draw(ctx);
+  }
   ctx.restore();
 
-  if (match.state !== 'title') drawHud(ctx, match);
+  if (match.state === 'title') {
+    drawTitleScreen(ctx, time, match.cpuMode);
+    return;
+  }
+  if (match.state === 'select') {
+    drawSelectScreen(ctx, match, time, (i) => drawFighter(ctx, previews[i], time));
+    return;
+  }
+  drawHud(ctx, match);
 
   if (match.state === 'intro') {
-    if (match.stateT < 62) drawBanner(ctx, `ROUND ${match.round}`, 'First to win 2 rounds');
+    if (match.stateT < 62) drawBanner(ctx, `ROUND ${match.round}`, `${p1.name} vs ${p2.name} — first to win ${ROUNDS_TO_WIN} rounds`);
     else drawBanner(ctx, 'FIGHT!', '');
+  } else if (match.state === 'fight') {
+    drawCombo(ctx, match);
   } else if (match.state === 'ko') {
     if (match.koByTimeout) drawBanner(ctx, 'TIME UP', `${match.roundWinner.name} takes the round`);
     else drawBanner(ctx, 'K.O.!', `${match.roundWinner.name} takes the round`);
-  } else if (match.state === 'title') {
-    drawTitleScreen(ctx, time);
   } else if (match.state === 'matchEnd') {
-    drawWinnerScreen(ctx, match);
+    drawWinnerScreen(ctx, match, time);
   }
 }
 
@@ -179,7 +299,9 @@ window.addEventListener('keydown', (event) => {
 
 if (debugMode) {
   window.__spiritfall = {
-    match, p1, p2, fx, virtualPad,
+    match, fx, virtualPad,
+    get p1() { return p1; },
+    get p2() { return p2; },
     step(frames = 1) {
       for (let i = 0; i < frames; i++) step();
       render(performance.now());

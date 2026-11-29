@@ -25,6 +25,15 @@ export const FIGHTERS = {
       cloth: '#31435f', clothShade: '#22304a', skin: '#cfe3d4', accent: '#ffd166',
     },
   },
+  vesper: {
+    id: 'vesper',
+    name: 'VESPER',
+    title: 'the Dusk Herald',
+    palette: {
+      main: '#7a5fd0', shade: '#543f96', light: '#d8c2ff',
+      cloth: '#2e2a5e', clothShade: '#1f1c42', skin: '#f2e6ff', accent: '#8be9e0',
+    },
+  },
 };
 
 export class Fighter {
@@ -172,38 +181,57 @@ export class Fighter {
       if (m.lunge > 0 && this.stateT >= m.startup - 2 && this.stateT < m.startup + m.active) {
         this.x += this.facing * m.lunge;
       }
+      // Air attacks dive: forward and down through their active frames, so a
+      // jump-in carries the attacker onto the defender instead of past them.
+      if (m.air && !this.grounded && this.stateT >= m.startup && this.stateT < m.startup + m.active) {
+        this.x += this.facing * (m.diveX ?? 0);
+        this.y += m.diveY ?? 0;
+      }
+      this.applyGravityAndFriction();
+      // Touching down ends an air attack's active frames: the recovery plays
+      // out on the ground, so a whiffed dive is punishable like any whiff.
+      if (m.air && this.grounded && this.stateT < m.startup + m.active) {
+        this.stateT = m.startup + m.active;
+      }
       if (this.stateT >= m.startup + m.active + m.recovery) {
         this.state = 'idle';
         this.move = null;
       }
-      this.applyGravityAndFriction();
       return;
     }
 
-    // Free to act: attacks first, then jump, then walking.
+    // Airborne and free: an attack tap throws the air move; the stick still drifts.
+    if (!this.grounded) {
+      if (intent.light || intent.heavy) return this.startMove('air');
+      if (intent.left || intent.right) {
+        const dir = intent.right ? 1 : -1;
+        this.x += dir * this.walkSpeed * 0.45;
+      }
+      this.applyGravityAndFriction();
+      if (this.grounded && this.state === 'air') this.state = 'idle';
+      return;
+    }
+
+    // Free to act on the ground: a crouching tap (block held) throws the low
+    // sweep; plain taps throw light, heavy and special, in that order.
+    if (intent.light && intent.block) return this.startMove('low');
     if (intent.light) return this.startMove('light');
     if (intent.heavy) return this.startMove('heavy');
     if (intent.special) return this.startMove('special');
 
-    if (this.grounded) {
-      if (intent.jump) {
-        this.vy = this.jumpVelocity;
-        this.y += this.vy;
-        this.state = 'air';
-      } else if (intent.left || intent.right) {
-        const dir = intent.right ? 1 : -1;
-        if (!this.blocking) {
-          this.x += dir * this.walkSpeed;
-          this.state = 'walk';
-          this.walkPhase += 0.22;
-        }
-      } else {
-        this.state = 'idle';
-      }
+    if (intent.jump) {
+      this.vy = this.jumpVelocity;
+      this.y += this.vy;
+      this.state = 'air';
     } else if (intent.left || intent.right) {
-      // A little air control, so a jump can lean in or back off.
       const dir = intent.right ? 1 : -1;
-      this.x += dir * this.walkSpeed * 0.45;
+      if (!this.blocking) {
+        this.x += dir * this.walkSpeed;
+        this.state = 'walk';
+        this.walkPhase += 0.22;
+      }
+    } else {
+      this.state = 'idle';
     }
     this.applyGravityAndFriction();
     if (this.grounded && this.state === 'air') this.state = 'idle';

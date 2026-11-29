@@ -1,6 +1,7 @@
 // Spiritfall Clash — everything drawn on the canvas: the dusk sky-temple stage,
-// the Tremor Wave, and the two fighters. Kira is a lean fox-spirit with a huge tail;
-// Boro is a hulking tortoise warden with a dome shell — silhouettes that never blur.
+// the projectiles, and the three fighters. Kira is a lean fox-spirit with a huge tail;
+// Boro is a hulking tortoise warden with a dome shell; Vesper is a tall herald whose
+// glaive and crescent halo read from across the stage — silhouettes that never blur.
 // All art is procedural canvas shapes in the fighters' own palettes; poses come from
 // the fighter's state and move phase, so a wind-up, a strike and a recovery all read.
 
@@ -140,6 +141,44 @@ export function drawShadow(ctx, f) {
 }
 
 export function drawProjectile(ctx, p) {
+  if (p.kind === 'bolt') return drawGaleCrescent(ctx, p);
+  return drawTremorWave(ctx, p);
+}
+
+// Vesper's Gale Crescent: a spinning crescent of wind at chest height, cyan
+// rim around a violet core, with a short trail of wisps behind it.
+function drawGaleCrescent(ctx, p) {
+  ctx.save();
+  ctx.translate(p.x, FLOOR_Y - p.altitude - p.height / 2);
+  ctx.scale(p.dir, 1);
+  ctx.rotate(Math.sin(p.x * 0.05) * 0.35);
+  // Trail wisps.
+  ctx.strokeStyle = 'rgba(139,233,224,0.4)';
+  ctx.lineWidth = 3;
+  for (const off of [-12, 0, 12]) {
+    ctx.beginPath();
+    ctx.moveTo(-p.width * 0.4, off * 0.5);
+    ctx.quadraticCurveTo(-p.width * 0.8, off * 0.7, -p.width * 1.05, off * 0.4);
+    ctx.stroke();
+  }
+  // Crescent body: a fat moon, opening facing the direction of travel.
+  ctx.fillStyle = '#7a5fd0';
+  ctx.beginPath();
+  ctx.arc(0, 0, p.height * 0.62, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#241a4d';
+  ctx.beginPath();
+  ctx.arc(p.height * 0.34, 0, p.height * 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#8be9e0';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, p.height * 0.62, Math.PI * 0.25, Math.PI * 1.75);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTremorWave(ctx, p) {
   ctx.save();
   ctx.translate(p.x, FLOOR_Y);
   // Rolling mound of cracked stone and dust.
@@ -208,6 +247,7 @@ export function drawFighter(ctx, f, time) {
 function drawPose(ctx, f, P, time) {
   if (f.state === 'down') drawDownPose(ctx, f, P);
   else if (f.kind === 'kira') drawKira(ctx, f, P, time);
+  else if (f.kind === 'vesper') drawVesper(ctx, f, P, time);
   else drawBoro(ctx, f, P, time);
 }
 
@@ -217,11 +257,12 @@ function drawKira(ctx, f, P, time) {
   const ext = attackExtension(f);
   const moveId = f.state === 'attack' && f.move ? f.move.id : null;
   const bob = f.state === 'walk' ? Math.sin(f.walkPhase * 6) * 2.4 : Math.sin(time * 0.005) * 1.4;
-  const lean = f.state === 'hitstun' ? -0.16 : moveId === 'special' ? 0.22 : 0;
-  ctx.translate(0, bob);
+  const lean = f.state === 'hitstun' ? -0.16 : moveId === 'special' ? 0.22 : moveId === 'air' ? 0.34 : 0;
+  ctx.translate(0, bob + (moveId === 'low' ? 13 : 0));
   ctx.rotate(lean);
 
-  // Tail: normally curled behind; the Cyclone swings it overhead to the front.
+  // Tail: the Cyclone swings it overhead, the Sweep drags it along the stones,
+  // and the Dive streams it out behind her like a banner.
   ctx.strokeStyle = P.main;
   ctx.lineCap = 'round';
   if (moveId === 'heavy') {
@@ -237,6 +278,27 @@ function drawKira(ctx, f, P, time) {
     ctx.moveTo(reach - 12, -108);
     ctx.lineTo(reach + 4, -102);
     ctx.stroke();
+  } else if (moveId === 'low') {
+    const reach = 26 + ext * 50;
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.moveTo(-8, -34);
+    ctx.quadraticCurveTo(8, -12, reach, -10);
+    ctx.stroke();
+    ctx.fillStyle = P.light;
+    ctx.beginPath();
+    ctx.arc(reach + 4, -10, 8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (moveId === 'air') {
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.moveTo(-10, -62);
+    ctx.quadraticCurveTo(-44, -66, -58, -96);
+    ctx.stroke();
+    ctx.fillStyle = P.light;
+    ctx.beginPath();
+    ctx.arc(-58, -98, 8.5, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.lineWidth = 16;
     ctx.beginPath();
@@ -249,12 +311,28 @@ function drawKira(ctx, f, P, time) {
     ctx.fill();
   }
 
-  // Legs.
+  // Legs: planted in a wide crouch for the Sweep, one kicked out for the Dive.
   const stride = f.state === 'walk' ? Math.sin(f.walkPhase * 6) * 11 : 0;
-  limb(ctx, -6, -58, -9 + stride, -26, 10, P.clothShade);
-  limb(ctx, -9 + stride, -26, -11 + stride, -2, 9, P.clothShade);
-  limb(ctx, 7, -58, 10 - stride, -26, 10, P.cloth);
-  limb(ctx, 10 - stride, -26, 13 - stride, -2, 9, P.cloth);
+  if (moveId === 'air') {
+    limb(ctx, -6, -58, -22, -34, 10, P.clothShade);
+    limb(ctx, -22, -34, -34, -16, 9, P.clothShade);
+    limb(ctx, 7, -58, 24 + ext * 12, -38, 10, P.cloth);
+    limb(ctx, 24 + ext * 12, -38, 40 + ext * 14, -30, 9, P.cloth);
+    ctx.fillStyle = P.light;
+    ctx.beginPath();
+    ctx.arc(43 + ext * 14, -29, 6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (moveId === 'low') {
+    limb(ctx, -6, -58, -18, -30, 10, P.clothShade);
+    limb(ctx, -18, -30, -22, -4, 9, P.clothShade);
+    limb(ctx, 7, -58, 20, -32, 10, P.cloth);
+    limb(ctx, 20, -32, 30, -6, 9, P.cloth);
+  } else {
+    limb(ctx, -6, -58, -9 + stride, -26, 10, P.clothShade);
+    limb(ctx, -9 + stride, -26, -11 + stride, -2, 9, P.clothShade);
+    limb(ctx, 7, -58, 10 - stride, -26, 10, P.cloth);
+    limb(ctx, 10 - stride, -26, 13 - stride, -2, 9, P.cloth);
+  }
 
   // Torso: wrap tunic with a sash.
   ctx.fillStyle = P.cloth;
@@ -313,13 +391,15 @@ function drawKira(ctx, f, P, time) {
   ctx.closePath();
   ctx.fill();
 
-  // Front arm: the jab, or thrown back during the Foxfire Rush.
+  // Front arm: the jab, swept back during the Dive, or thrown back during the Foxfire Rush.
   if (moveId === 'light') {
     limb(ctx, 8, -106, 20 + ext * 34, -100, 9, P.skin);
     ctx.fillStyle = P.light;
     ctx.beginPath();
     ctx.arc(24 + ext * 34, -100, 6.5, 0, Math.PI * 2);
     ctx.fill();
+  } else if (moveId === 'air') {
+    limb(ctx, 8, -106, -18, -98, 9, P.skin);
   } else if (moveId === 'special') {
     limb(ctx, 8, -106, -16, -92, 9, P.skin);
     // Flame trail off the heels while she rushes.
@@ -350,8 +430,8 @@ function drawBoro(ctx, f, P, time) {
   const ext = attackExtension(f);
   const moveId = f.state === 'attack' && f.move ? f.move.id : null;
   const bob = f.state === 'walk' ? Math.abs(Math.sin(f.walkPhase * 5)) * 2 : Math.sin(time * 0.0035) * 1.1;
-  const lean = f.state === 'hitstun' ? -0.1 : moveId === 'heavy' ? 0.1 * Math.max(0, ext) : 0;
-  ctx.translate(0, bob);
+  const lean = f.state === 'hitstun' ? -0.1 : moveId === 'heavy' ? 0.1 * Math.max(0, ext) : moveId === 'air' ? 0.14 : 0;
+  ctx.translate(0, bob + (moveId === 'low' ? 10 : 0));
   ctx.rotate(lean);
 
   // Shell dome behind everything.
@@ -372,13 +452,22 @@ function drawBoro(ctx, f, P, time) {
   ctx.arc(-16, -92, 30, Math.PI * 1.1, Math.PI * 1.55);
   ctx.stroke();
 
-  // Legs: short and thick, stomp raised during the Tremor Wave wind-up.
+  // Legs: short and thick, stomp raised during the Tremor Wave wind-up,
+  // tucked up for the Meteor Drop, front leg slid out for the Basalt Sweep.
   const stride = f.state === 'walk' ? Math.sin(f.walkPhase * 5) * 7 : 0;
-  limb(ctx, -12, -46, -15 + stride, -4, 15, P.clothShade);
-  if (moveId === 'special' && ext < 0) {
-    limb(ctx, 16, -46, 24, -52, 15, P.clothShade);
+  if (moveId === 'air') {
+    limb(ctx, -12, -46, -20, -22, 15, P.clothShade);
+    limb(ctx, 16, -46, 24, -24, 15, P.clothShade);
+  } else if (moveId === 'low') {
+    limb(ctx, -12, -46, -18, -4, 15, P.clothShade);
+    limb(ctx, 16, -46, 36 + ext * 16, -10, 15, P.clothShade);
   } else {
-    limb(ctx, 16, -46, 19 - stride, -4, 15, P.clothShade);
+    limb(ctx, -12, -46, -15 + stride, -4, 15, P.clothShade);
+    if (moveId === 'special' && ext < 0) {
+      limb(ctx, 16, -46, 24, -52, 15, P.clothShade);
+    } else {
+      limb(ctx, 16, -46, 19 - stride, -4, 15, P.clothShade);
+    }
   }
 
   // Torso: broad chest plate.
@@ -421,12 +510,25 @@ function drawBoro(ctx, f, P, time) {
   ctx.lineTo(26, -126);
   ctx.stroke();
 
-  // Front arm: chop, slam, or raised for the stomp.
+  // Front arm: chop, slam, raised for the stomp, swept low, or both fists
+  // dropped under the shell for the Meteor Drop.
   if (moveId === 'light') {
     limb(ctx, 16, -110, 30 + ext * 22, -86 + ext * 18, 15, P.main);
     ctx.fillStyle = P.shade;
     ctx.beginPath();
     ctx.arc(34 + ext * 22, -82 + ext * 18, 9, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (moveId === 'low') {
+    limb(ctx, 16, -104, 32 + ext * 42, -22 + ext * 8, 16, P.main);
+    ctx.fillStyle = P.shade;
+    ctx.beginPath();
+    ctx.arc(38 + ext * 42, -18 + ext * 8, 10, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (moveId === 'air') {
+    limb(ctx, 16, -110, 28, -56, 16, P.main);
+    ctx.fillStyle = P.shade;
+    ctx.beginPath();
+    ctx.arc(29, -50, 10, 0, Math.PI * 2);
     ctx.fill();
   } else if (moveId === 'heavy') {
     limb(ctx, 16, -110, 34 + ext * 58, -96 + ext * 26, 17, P.main);
@@ -442,6 +544,172 @@ function drawBoro(ctx, f, P, time) {
     limb(ctx, 16, -110, 26, -146, 15, P.main);
   } else {
     limb(ctx, 16, -110, 30, -80, 15, P.main);
+  }
+}
+
+// --- Vesper, the Dusk Herald: tall and lean, a crescent halo, a long glaive. ---
+
+// The glaive's butt and tip for the current pose; the blade rides at the tip.
+function glaivePose(moveId, ext) {
+  switch (moveId) {
+    case 'light': // Spear Flick: a level thrust that grows with the extension.
+      return { butt: [-14, -98], tip: [34 + ext * 48, -100] };
+    case 'heavy': { // Halberd Arc: raised high in the wind-up, chopped down at full reach.
+      const t = Math.min(1, Math.max(0, (ext + 0.35) / 1.35));
+      return {
+        butt: [6 - 8 * t, -70 - 14 * t],
+        tip: [-6 + 64 * t, -172 + 138 * t],
+      };
+    }
+    case 'special': // Gale Crescent: glaive lifted and pointed, the free hand casts.
+      return { butt: [-8, -64], tip: [40, -128] };
+    case 'low': // Sweeping Glaive: the blade drags along the stones.
+      return { butt: [-16, -56], tip: [30 + ext * 54, -12] };
+    case 'air': // Sky Pierce: body and glaive on one diving line.
+      return { butt: [-12, -84], tip: [46 + ext * 22, -44] };
+    case 'win': // Planted beside her like a banner pole.
+      return { butt: [18, -4], tip: [18, -166] };
+    default: // Carried diagonally, ready.
+      return { butt: [0, -52], tip: [30, -158] };
+  }
+}
+
+function drawVesper(ctx, f, P, time) {
+  const ext = attackExtension(f);
+  const moveId = f.state === 'attack' && f.move ? f.move.id : null;
+  const bob = f.state === 'walk' ? Math.sin(f.walkPhase * 6) * 2 : Math.sin(time * 0.0045) * 1.3;
+  const lean = f.state === 'hitstun' ? -0.13 : moveId === 'air' ? 0.3 : moveId === 'heavy' ? 0.08 * Math.max(0, ext) : 0;
+  ctx.translate(0, bob + (moveId === 'low' ? 15 : 0));
+  ctx.rotate(lean);
+  const g = glaivePose(f.state === 'win' ? 'win' : moveId, ext);
+
+  // Crescent halo turning slowly behind the head.
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, -148, 21, time * 0.0012, time * 0.0012 + Math.PI * 1.55);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, -148, 21, time * 0.0012 + Math.PI * 1.75, time * 0.0012 + Math.PI * 1.95);
+  ctx.stroke();
+
+  // War-banner cloak flowing off the back shoulder.
+  ctx.fillStyle = P.clothShade;
+  ctx.beginPath();
+  ctx.moveTo(-8, -118);
+  ctx.quadraticCurveTo(-34 - Math.sin(time * 0.005) * 4, -70, -26, -8);
+  ctx.lineTo(-10, -10);
+  ctx.quadraticCurveTo(-14, -60, -2, -104);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = P.accent;
+  ctx.beginPath();
+  ctx.arc(-24, -22 - Math.sin(time * 0.005) * 2, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Legs: long and slim, trailing in the air, planted wide for the Sweep.
+  const stride = f.state === 'walk' ? Math.sin(f.walkPhase * 6) * 9 : 0;
+  if (moveId === 'air') {
+    limb(ctx, -5, -62, -20, -36, 9, P.clothShade);
+    limb(ctx, -20, -36, -30, -14, 8, P.clothShade);
+    limb(ctx, 6, -62, -2, -34, 9, P.cloth);
+    limb(ctx, -2, -34, -8, -12, 8, P.cloth);
+  } else if (moveId === 'low') {
+    limb(ctx, -5, -62, -18, -32, 9, P.clothShade);
+    limb(ctx, -18, -32, -20, -4, 8, P.clothShade);
+    limb(ctx, 6, -62, 20, -34, 9, P.cloth);
+    limb(ctx, 20, -34, 30, -6, 8, P.cloth);
+  } else {
+    limb(ctx, -5, -62, -8 + stride, -30, 9, P.clothShade);
+    limb(ctx, -8 + stride, -30, -9 + stride, -2, 8, P.clothShade);
+    limb(ctx, 6, -62, 9 - stride, -30, 9, P.cloth);
+    limb(ctx, 9 - stride, -30, 11 - stride, -2, 8, P.cloth);
+  }
+
+  // Coat: a long herald's tabard over a violet tunic, cyan sash.
+  ctx.fillStyle = P.cloth;
+  roundRect(ctx, -15, -124, 32, 78, 10);
+  ctx.fill();
+  ctx.fillStyle = P.main;
+  ctx.beginPath();
+  ctx.moveTo(-15, -124);
+  ctx.lineTo(17, -124);
+  ctx.lineTo(10, -78);
+  ctx.lineTo(-8, -78);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = P.accent;
+  ctx.beginPath();
+  ctx.moveTo(-15, -84);
+  ctx.lineTo(17, -96);
+  ctx.lineTo(17, -84);
+  ctx.lineTo(-15, -72);
+  ctx.closePath();
+  ctx.fill();
+
+  // Rear arm.
+  if (moveId === 'special') {
+    limb(ctx, -6, -112, -24, -88, 8, P.shade);
+  } else if (f.state === 'win') {
+    limb(ctx, -6, -112, -18, -140, 8, P.shade);
+  } else {
+    limb(ctx, -6, -112, -16, -84, 8, P.shade);
+  }
+
+  // Head: pale face, violet crest feather sweeping back.
+  ctx.fillStyle = P.skin;
+  ctx.beginPath();
+  ctx.arc(4, -137, 13.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = P.main;
+  ctx.beginPath();
+  ctx.moveTo(-8, -144);
+  ctx.quadraticCurveTo(2, -156, 15, -146);
+  ctx.quadraticCurveTo(6, -140, -2, -139);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.moveTo(-2, -150);
+  ctx.quadraticCurveTo(-14, -168, -26, -170);
+  ctx.stroke();
+  ctx.fillStyle = '#2c2140';
+  ctx.beginPath();
+  ctx.arc(11, -138, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // The glaive: dark pole, crescent blade at the tip.
+  limb(ctx, g.butt[0], g.butt[1], g.tip[0], g.tip[1], 5, P.clothShade);
+  const dx = g.tip[0] - g.butt[0];
+  const dy = g.tip[1] - g.butt[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  ctx.fillStyle = P.accent;
+  ctx.beginPath();
+  ctx.moveTo(g.tip[0] + ux * 20, g.tip[1] + uy * 20);
+  ctx.quadraticCurveTo(
+    g.tip[0] + ux * 6 - uy * 13, g.tip[1] + uy * 6 + ux * 13,
+    g.tip[0] - ux * 8, g.tip[1] - uy * 8,
+  );
+  ctx.quadraticCurveTo(
+    g.tip[0] + ux * 4 + uy * 6, g.tip[1] + uy * 4 - ux * 6,
+    g.tip[0] + ux * 20, g.tip[1] + uy * 20,
+  );
+  ctx.fill();
+
+  // Front arm: on the grip — except while casting, when it throws the
+  // Crescent's glow out toward the foe instead.
+  if (moveId === 'special') {
+    limb(ctx, 8, -110, 30, -102, 8, P.main);
+    ctx.fillStyle = 'rgba(139,233,224,0.8)';
+    ctx.beginPath();
+    ctx.arc(38, -102, 6 + Math.sin(time * 0.02) * 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const gripX = g.butt[0] + dx * 0.42;
+    const gripY = g.butt[1] + dy * 0.42;
+    limb(ctx, 8, -110, gripX, gripY, 8, P.main);
   }
 }
 
@@ -473,6 +741,33 @@ function drawDownPose(ctx, f, P) {
     ctx.moveTo(-44, -14);
     ctx.quadraticCurveTo(-70, -6, -62, -26);
     ctx.stroke();
+  } else if (f.kind === 'vesper') {
+    // Fallen herald: coat spread on the stones, halo dimmed, glaive beside her.
+    ctx.strokeStyle = P.accent;
+    ctx.lineWidth = 3.4;
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.arc(40, -26, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = P.cloth;
+    ctx.beginPath();
+    ctx.ellipse(-8, -13, 48, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = P.main;
+    roundRect(ctx, -26, -24, 38, 15, 7);
+    ctx.fill();
+    ctx.fillStyle = P.skin;
+    ctx.beginPath();
+    ctx.arc(36, -11, 11.5, 0, Math.PI * 2);
+    ctx.fill();
+    limb(ctx, 6, -14, 40, -30, 7, P.main);
+    limb(ctx, -30, -10, -58, -4, 4, P.clothShade);
+    limb(ctx, -58, -4, -84, 2, 4, P.clothShade);
+    ctx.fillStyle = P.accent;
+    ctx.beginPath();
+    ctx.arc(-88, 2, 5, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.fillStyle = P.shade;
     ctx.beginPath();
