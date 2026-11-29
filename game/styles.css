@@ -1,0 +1,38 @@
+/* Spiritfall Clash — page chrome around the canvas. The game itself is all canvas. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #17102b;
+  color: #fff7ea;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.frame {
+  padding: 18px 18px 8px;
+  text-align: center;
+}
+
+canvas {
+  display: block;
+  width: min(96vw, 1280px);
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  background: #241a4d;
+}
+
+.hint {
+  margin: 12px auto 4px;
+  max-width: 900px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(255, 247, 234, 0.72);
+}

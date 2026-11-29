@@ -1,0 +1,227 @@
+// Spiritfall Clash — a fighter: position, health and a small state machine.
+// States: idle, walk, air, attack, hitstun, blockstun, down, win.
+// The fighter knows how to start a move, advance its phases and take a hit;
+// world-level questions (did the blow connect?) live in physics.js.
+
+import { FLOOR_Y, GRAVITY, MAX_HEALTH } from './config.js';
+import { MOVES, FIGHTER_STATS, chipDamage } from './moves.js';
+
+export const FIGHTERS = {
+  kira: {
+    id: 'kira',
+    name: 'KIRA',
+    title: 'the Ember Vixen',
+    palette: {
+      main: '#f2762e', shade: '#c24e1d', light: '#ffb35c',
+      cloth: '#7a1f3d', clothShade: '#57142c', skin: '#ffd9b0', accent: '#ffe9a8',
+    },
+  },
+  boro: {
+    id: 'boro',
+    name: 'BORO',
+    title: 'the Basalt Warden',
+    palette: {
+      main: '#3f8f7a', shade: '#2a6355', light: '#7fc9ae',
+      cloth: '#31435f', clothShade: '#22304a', skin: '#cfe3d4', accent: '#ffd166',
+    },
+  },
+};
+
+export class Fighter {
+  constructor(kind, x, facing) {
+    const def = FIGHTERS[kind];
+    const stats = FIGHTER_STATS[kind];
+    this.kind = kind;
+    this.name = def.name;
+    this.title = def.title;
+    this.palette = def.palette;
+    this.width = stats.width;
+    this.height = stats.height;
+    this.walkSpeed = stats.walkSpeed;
+    this.jumpVelocity = stats.jumpVelocity;
+    this.homeX = x;
+    this.homeFacing = facing;
+    this.reset();
+  }
+
+  reset() {
+    this.x = this.homeX;
+    this.y = FLOOR_Y;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = this.homeFacing;
+    this.health = MAX_HEALTH;
+    this.roundWins = this.roundWins ?? 0;
+    this.state = 'idle';
+    this.stateT = 0;
+    this.move = null;
+    this.moveHasHit = false;
+    this.projectileSpawned = false;
+    this.flashT = 0;
+    this.blocking = false;
+    this.walkPhase = 0;
+  }
+
+  get grounded() {
+    return this.y >= FLOOR_Y;
+  }
+
+  get busy() {
+    return this.state === 'attack' || this.state === 'hitstun' || this.state === 'blockstun';
+  }
+
+  get canAct() {
+    return this.state === 'idle' || this.state === 'walk';
+  }
+
+  // The rectangle another fighter's attack must touch.
+  hurtbox() {
+    const crouchShrink = this.state === 'down' ? this.height * 0.45 : 0;
+    return {
+      left: this.x - this.width / 2,
+      right: this.x + this.width / 2,
+      top: this.y - this.height + crouchShrink,
+      bottom: this.y,
+    };
+  }
+
+  // The rectangle this fighter's current move threatens, or null outside its active frames.
+  activeHitbox() {
+    if (this.state !== 'attack' || !this.move) return null;
+    const m = this.move;
+    if (m.projectile) return null;
+    const t = this.stateT;
+    if (t < m.startup || t >= m.startup + m.active) return null;
+    const front = this.x + this.facing * (this.width / 2);
+    return {
+      left: Math.min(front, front + this.facing * m.reach),
+      right: Math.max(front, front + this.facing * m.reach),
+      top: this.y - m.height - 34,
+      bottom: this.y - 20,
+    };
+  }
+
+  // Where a landed blow should spark: the near edge of this fighter, at move height.
+  contactPoint(move, attackerFacing) {
+    return {
+      x: this.x - attackerFacing * (this.width / 2),
+      y: this.y - (move ? move.height + 26 : this.height * 0.6),
+    };
+  }
+
+  startMove(moveId) {
+    this.move = MOVES[this.kind][moveId];
+    this.state = 'attack';
+    this.stateT = 0;
+    this.moveHasHit = false;
+    this.projectileSpawned = false;
+    this.vx = 0;
+  }
+
+  // Apply a connected blow. Returns 'hit', 'block' or 'ko' so physics can add feel.
+  takeHit(move, attacker) {
+    const dir = attacker.facing;
+    if (this.blocking && this.grounded && this.state !== 'attack') {
+      this.health = Math.max(1, this.health - chipDamage(move.damage));
+      this.state = 'blockstun';
+      this.stateT = 0;
+      this.stunFor = move.blockstun;
+      this.vx = dir * move.knockback * 0.45;
+      return 'block';
+    }
+    this.health = Math.max(0, this.health - move.damage);
+    this.flashT = 4;
+    this.vx = dir * move.knockback;
+    if (!this.grounded) this.vy = Math.min(this.vy, -3);
+    if (this.health <= 0) {
+      this.state = 'down';
+      this.stateT = 0;
+      this.vx = dir * (move.knockback + 3);
+      return 'ko';
+    }
+    this.state = 'hitstun';
+    this.stateT = 0;
+    this.stunFor = move.hitstun;
+    return 'hit';
+  }
+
+  // Advance one frame. Intents come from input.js; opponent position sets facing.
+  update(intent, opponent) {
+    this.stateT++;
+    if (this.flashT > 0) this.flashT--;
+
+    if (this.state === 'down' || this.state === 'win') {
+      this.applyGravityAndFriction();
+      return;
+    }
+
+    if (this.grounded && this.canAct) {
+      this.facing = opponent.x >= this.x ? 1 : -1;
+    }
+    this.blocking = Boolean(intent.block) && this.grounded && this.canAct;
+
+    if (this.state === 'hitstun' || this.state === 'blockstun') {
+      if (this.stateT >= (this.stunFor ?? 10)) this.state = 'idle';
+      this.applyGravityAndFriction();
+      return;
+    }
+
+    if (this.state === 'attack') {
+      const m = this.move;
+      // Lunge moves carry the fighter forward through their active frames.
+      if (m.lunge > 0 && this.stateT >= m.startup - 2 && this.stateT < m.startup + m.active) {
+        this.x += this.facing * m.lunge;
+      }
+      if (this.stateT >= m.startup + m.active + m.recovery) {
+        this.state = 'idle';
+        this.move = null;
+      }
+      this.applyGravityAndFriction();
+      return;
+    }
+
+    // Free to act: attacks first, then jump, then walking.
+    if (intent.light) return this.startMove('light');
+    if (intent.heavy) return this.startMove('heavy');
+    if (intent.special) return this.startMove('special');
+
+    if (this.grounded) {
+      if (intent.jump) {
+        this.vy = this.jumpVelocity;
+        this.y += this.vy;
+        this.state = 'air';
+      } else if (intent.left || intent.right) {
+        const dir = intent.right ? 1 : -1;
+        if (!this.blocking) {
+          this.x += dir * this.walkSpeed;
+          this.state = 'walk';
+          this.walkPhase += 0.22;
+        }
+      } else {
+        this.state = 'idle';
+      }
+    } else if (intent.left || intent.right) {
+      // A little air control, so a jump can lean in or back off.
+      const dir = intent.right ? 1 : -1;
+      this.x += dir * this.walkSpeed * 0.45;
+    }
+    this.applyGravityAndFriction();
+    if (this.grounded && this.state === 'air') this.state = 'idle';
+  }
+
+  applyGravityAndFriction() {
+    if (!this.grounded || this.vy < 0) {
+      this.vy += GRAVITY;
+      this.y += this.vy;
+      if (this.y >= FLOOR_Y) {
+        this.y = FLOOR_Y;
+        this.vy = 0;
+      }
+    }
+    if (this.grounded) {
+      this.x += this.vx;
+      this.vx *= 0.62;
+      if (Math.abs(this.vx) < 0.08) this.vx = 0;
+    }
+  }
+}
