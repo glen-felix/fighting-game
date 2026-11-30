@@ -4,7 +4,7 @@
 // for player 2. Hitstop freezes the world but never the rendering; the round
 // clock only runs in fight.
 
-import { VIEW_WIDTH, VIEW_HEIGHT, ROUND_SECONDS, ROUNDS_TO_WIN, FRAMES_PER_SECOND } from './config.js';
+import { VIEW_WIDTH, VIEW_HEIGHT, ROUND_SECONDS, ROUNDS_TO_WIN, FRAMES_PER_SECOND, STAGES } from './config.js';
 import { Fighter } from './fighter.js';
 import { ROSTER } from './moves.js';
 import { readIntents, endInputFrame, menuKeyPressed, padTapped, installKeyboard, virtualPad } from './input.js';
@@ -12,7 +12,7 @@ import { separateFighters, spawnProjectiles, resolveCombat } from './physics.js'
 import { Effects } from './effects.js';
 import { CpuBrain } from './cpu.js';
 import { drawStage, drawShadow, drawFighter, drawProjectile } from './render.js';
-import { drawHud, drawCombo, drawBanner, drawTitleScreen, drawSelectScreen, drawWinnerScreen, SELECT_CARDS } from './ui.js';
+import { drawHud, drawCombo, drawParry, drawBanner, drawTitleScreen, drawSelectScreen, drawWinnerScreen, SELECT_CARDS } from './ui.js';
 import * as audio from './audio.js';
 
 const canvas = document.getElementById('stage');
@@ -26,8 +26,9 @@ const fx = new Effects();
 const brain = new CpuBrain();
 
 // One idle preview per roster fighter, standing on the select cards' floors.
+// The left half of the row faces right, the right half faces left, toward centre.
 const previews = SELECT_CARDS.map((card, i) => {
-  const f = new Fighter(card.kind, card.x + card.w / 2, i === 2 ? -1 : 1);
+  const f = new Fighter(card.kind, card.x + card.w / 2, i * 2 >= ROSTER.length ? -1 : 1);
   f.y = card.floor;
   return f;
 });
@@ -46,6 +47,10 @@ const match = {
   select: null,
   previews,
   combo: { side: null, count: 0, t: 0 },
+  stage: 'temple',
+  frame: 0,
+  parry: null,
+  lastParry: null,
 };
 
 function buildFighters(kind1, kind2) {
@@ -62,6 +67,9 @@ function resetPositions() {
   match.secondsLeft = ROUND_SECONDS;
   match.koByTimeout = false;
   match.combo = { side: null, count: 0, t: 0 };
+  match.frame = 0;
+  match.parry = null;
+  match.lastParry = null;
   brain.reset();
 }
 
@@ -129,6 +137,12 @@ function stepSelect() {
     setState('title');
     return;
   }
+  // Either player may flip the arena before the match; the choice is kept
+  // for the whole match, rematches included.
+  if (menuKeyPressed('KeyS')) {
+    const idx = STAGES.findIndex((s) => s.id === match.stage);
+    match.stage = STAGES[(idx + 1) % STAGES.length].id;
+  }
   if (sel.bothT > 0) {
     sel.bothT++;
     if (sel.bothT > 40) launchMatch();
@@ -158,6 +172,7 @@ function stepSelect() {
 }
 
 function stepFight() {
+  match.frame++;
   const intents = readIntents();
   if (match.cpuMode) intents.p2 = brain.think(p2, p1);
   p1.update(intents.p1, p2);
@@ -170,6 +185,19 @@ function stepFight() {
   match.projectiles = projectiles;
 
   for (const impact of impacts) {
+    if (impact.kind === 'parry') {
+      // A parry answers itself: a cyan burst and a beat of hitstop, the
+      // attacker's combo string broken, and the PARRY! call-out raised.
+      const atkSide = impact.attacker === p1 ? 'p1' : 'p2';
+      const defSide = atkSide === 'p1' ? 'p2' : 'p1';
+      fx.parryBurst(impact.point);
+      fx.applyImpact(impact.move, true);
+      audio.soundParry();
+      if (match.combo.side === atkSide) match.combo = { side: null, count: 0, t: 0 };
+      match.parry = { side: defSide, t: 45 };
+      match.lastParry = { frame: match.frame, side: defSide };
+      continue;
+    }
     const blocked = impact.kind === 'block';
     fx.burst(impact.point, blocked, impact.move.damage >= 11);
     fx.flash(impact.point, blocked);
@@ -191,6 +219,7 @@ function stepFight() {
     match.combo.t--;
     if (match.combo.t === 0) match.combo = { side: null, count: 0, t: 0 };
   }
+  if (match.parry && match.parry.t > 0) match.parry.t--;
 
   match.secondsLeft -= 1 / FRAMES_PER_SECOND;
   if (p1.health <= 0 || p2.health <= 0) {
@@ -252,7 +281,7 @@ function render(time) {
   ctx.translate(VIEW_WIDTH / 2, VIEW_HEIGHT);
   ctx.scale(1.15, 1.15);
   ctx.translate(-VIEW_WIDTH / 2, -VIEW_HEIGHT);
-  drawStage(ctx, time);
+  drawStage(ctx, time, match.stage);
   if (match.state !== 'select') {
     for (const p of match.projectiles) drawProjectile(ctx, p);
     drawShadow(ctx, p1);
@@ -279,6 +308,7 @@ function render(time) {
     else drawBanner(ctx, 'FIGHT!', '');
   } else if (match.state === 'fight') {
     drawCombo(ctx, match);
+    drawParry(ctx, match);
   } else if (match.state === 'ko') {
     if (match.koByTimeout) drawBanner(ctx, 'TIME UP', `${match.roundWinner.name} takes the round`);
     else drawBanner(ctx, 'K.O.!', `${match.roundWinner.name} takes the round`);
@@ -302,6 +332,9 @@ if (debugMode) {
     match, fx, virtualPad,
     get p1() { return p1; },
     get p2() { return p2; },
+    get stage() { return match.stage; },
+    get rosterSize() { return ROSTER.length; },
+    get lastParry() { return match.lastParry; },
     step(frames = 1) {
       for (let i = 0; i < frames; i++) step();
       render(performance.now());

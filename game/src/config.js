@@ -33,3 +33,29 @@ export const SKY = {
   floorEdge: '#8a6bb8',
   runeGlow: '#ffb35c',
 };
+
+// The two arenas, in the order the select screen's S key cycles through them.
+export const STAGES = [
+  { id: 'temple', name: 'Sky Temple' },
+  { id: 'shrine', name: 'Rain Shrine' },
+];
+
+// Colours of the rain shrine: blue-teal dusk, a pale moon, cyan lantern light.
+export const SHRINE = {
+  top: '#0d2438',
+  mid: '#17455c',
+  low: '#2a6b7a',
+  horizon: '#7fb5ad',
+  moon: '#dff6ff',
+  farRidge: '#12303f',
+  nearRidge: '#0b2233',
+  floorStone: '#274b57',
+  floorEdge: '#57b8a6',
+  runeGlow: '#8be9e0',
+};
+
+// Parry: a block begun within this many frames of a blow landing turns the
+// blow aside entirely — no damage, no chip — and the attacker staggers,
+// unable to act, for this many frames.
+export const PARRY_WINDOW = 6;
+export const PARRY_STAGGER = 18;

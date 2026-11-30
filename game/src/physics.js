@@ -69,7 +69,7 @@ function projectileBox(p) {
 }
 
 // One frame of combat resolution. Mutates fighters/projectiles; returns impacts:
-// { kind: 'hit'|'block'|'ko', attacker, defender, move, point }
+// { kind: 'hit'|'block'|'parry'|'ko', attacker, defender, move, point }
 export function resolveCombat(p1, p2, projectiles) {
   const impacts = [];
   const pairs = [
@@ -104,7 +104,7 @@ export function resolveCombat(p1, p2, projectiles) {
       if (!cleared && boxesOverlap(box, hurt)) {
         p.hasHit = true;
         p.life = 0;
-        const kind = target.takeHit(p.move, p.owner);
+        const kind = target.takeHit(p.move, p.owner, { projectile: true });
         impacts.push({
           kind, attacker: p.owner, defender: target, move: p.move,
           point: target.contactPoint(p.move, p.dir),

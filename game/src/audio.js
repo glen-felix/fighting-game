@@ -85,6 +85,14 @@ export function soundBlock() {
   playNoise(0.05, 2600, 0.07);
 }
 
+// A parry rings brighter than a block: a high metallic ping over the tick.
+export function soundParry() {
+  if (!ready()) return;
+  playTone(1560, 1240, 0.09, 'triangle', 0.16);
+  playTone(2340, 2100, 0.12, 'sine', 0.08);
+  playNoise(0.06, 3400, 0.1);
+}
+
 export function soundJump() {
   if (!ready()) return;
   playTone(300, 620, 0.12, 'sine', 0.06);

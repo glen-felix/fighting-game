@@ -45,6 +45,30 @@ export class Effects {
     });
   }
 
+  // A parry burst: fast cyan-white sparks and a bright ring where the blow
+  // was turned aside — brighter and quicker than an ordinary block's sparks.
+  parryBurst(point) {
+    const colors = ['#aefcff', '#ffffff', '#5ee7e0'];
+    for (let i = 0; i < 16; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.5 + Math.random() * 5.5;
+      this.particles.push({
+        x: point.x, y: point.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 1,
+        life: 12 + Math.random() * 10,
+        maxLife: 22,
+        size: 2 + Math.random() * 3,
+        color: colors[i % colors.length],
+      });
+    }
+    this.particles.push({
+      x: point.x, y: point.y, vx: 0, vy: 0,
+      life: 6, maxLife: 6, size: 30, ring: true,
+      color: '#aefcff',
+    });
+  }
+
   applyImpact(move, blocked) {
     this.hitstop = Math.max(this.hitstop, blocked ? 2 : move.hitstop);
     if (!blocked && move.shake > 0) this.shake = Math.max(this.shake, move.shake);

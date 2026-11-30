@@ -1,9 +1,9 @@
 // Spiritfall Clash — a fighter: position, health and a small state machine.
-// States: idle, walk, air, attack, hitstun, blockstun, down, win.
+// States: idle, walk, air, attack, hitstun, blockstun, stagger, down, win.
 // The fighter knows how to start a move, advance its phases and take a hit;
 // world-level questions (did the blow connect?) live in physics.js.
 
-import { FLOOR_Y, GRAVITY, MAX_HEALTH } from './config.js';
+import { FLOOR_Y, GRAVITY, MAX_HEALTH, PARRY_WINDOW, PARRY_STAGGER } from './config.js';
 import { MOVES, FIGHTER_STATS, chipDamage } from './moves.js';
 
 export const FIGHTERS = {
@@ -32,6 +32,15 @@ export const FIGHTERS = {
     palette: {
       main: '#7a5fd0', shade: '#543f96', light: '#d8c2ff',
       cloth: '#2e2a5e', clothShade: '#1f1c42', skin: '#f2e6ff', accent: '#8be9e0',
+    },
+  },
+  sable: {
+    id: 'sable',
+    name: 'SABLE',
+    title: 'the Thorn Duelist',
+    palette: {
+      main: '#2fb3a3', shade: '#1d7a6e', light: '#a8ecdf',
+      cloth: '#f2f5f0', clothShade: '#c9d4cc', skin: '#ffe3c8', accent: '#d9f7f0',
     },
   },
 };
@@ -68,6 +77,7 @@ export class Fighter {
     this.projectileSpawned = false;
     this.flashT = 0;
     this.blocking = false;
+    this.blockAge = 0;
     this.walkPhase = 0;
   }
 
@@ -76,7 +86,7 @@ export class Fighter {
   }
 
   get busy() {
-    return this.state === 'attack' || this.state === 'hitstun' || this.state === 'blockstun';
+    return this.state === 'attack' || this.state === 'hitstun' || this.state === 'blockstun' || this.state === 'stagger';
   }
 
   get canAct() {
@@ -127,9 +137,23 @@ export class Fighter {
     this.vx = 0;
   }
 
-  // Apply a connected blow. Returns 'hit', 'block' or 'ko' so physics can add feel.
-  takeHit(move, attacker) {
+  // Apply a connected blow. Returns 'hit', 'block', 'parry' or 'ko' so physics
+  // can add feel. A melee blow met by a block begun within PARRY_WINDOW frames
+  // is parried: no damage, no chip, and the attacker staggers, helpless, for
+  // PARRY_STAGGER frames. Projectiles cannot be parried — their owner stands
+  // too far away to punish — so they fall through to the ordinary block.
+  takeHit(move, attacker, options = {}) {
     const dir = attacker.facing;
+    if (!options.projectile && this.blocking && this.grounded && this.state !== 'attack'
+      && this.blockAge <= PARRY_WINDOW) {
+      attacker.state = 'stagger';
+      attacker.stateT = 0;
+      attacker.stunFor = PARRY_STAGGER;
+      attacker.move = null;
+      attacker.vx = -dir * 2.4;
+      this.vx = dir * 1.2;
+      return 'parry';
+    }
     if (this.blocking && this.grounded && this.state !== 'attack') {
       this.health = Math.max(1, this.health - chipDamage(move.damage));
       this.state = 'blockstun';
@@ -167,9 +191,13 @@ export class Fighter {
     if (this.grounded && this.canAct) {
       this.facing = opponent.x >= this.x ? 1 : -1;
     }
+    // Block age: 0 on the frame the block begins, +1 for each frame it is
+    // held. takeHit reads it to tell a fresh, parrying block from a held one.
+    const wasBlocking = this.blocking;
     this.blocking = Boolean(intent.block) && this.grounded && this.canAct;
+    this.blockAge = this.blocking ? (wasBlocking ? this.blockAge + 1 : 0) : 0;
 
-    if (this.state === 'hitstun' || this.state === 'blockstun') {
+    if (this.state === 'hitstun' || this.state === 'blockstun' || this.state === 'stagger') {
       if (this.stateT >= (this.stunFor ?? 10)) this.state = 'idle';
       this.applyGravityAndFriction();
       return;

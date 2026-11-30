@@ -2,7 +2,7 @@
 // round pips and timer up top; the big centre banners (ROUND, FIGHT!, K.O.);
 // and the title and winner screens with both players' controls.
 
-import { VIEW_WIDTH, MAX_HEALTH, ROUNDS_TO_WIN } from './config.js';
+import { VIEW_WIDTH, MAX_HEALTH, ROUNDS_TO_WIN, STAGES } from './config.js';
 import { CONTROL_LABELS } from './input.js';
 import { ROSTER, SELECT_STATS } from './moves.js';
 import { Fighter } from './fighter.js';
@@ -101,6 +101,31 @@ export function drawCombo(ctx, match) {
   ctx.restore();
 }
 
+// The parry call-out: when a fresh block turns a blow aside, the defender's
+// side of the screen flashes it, big and cyan, where the combo counter sits.
+export function drawParry(ctx, match) {
+  const parry = match.parry;
+  if (!parry || parry.t <= 0) return;
+  const defender = parry.side === 'p1' ? match.p1 : match.p2;
+  const left = parry.side === 'p1';
+  const pop = 1 + Math.min(0.12, Math.max(0, parry.t - 30) / 300);
+  ctx.save();
+  ctx.translate(left ? 185 : VIEW_WIDTH - 185, 316);
+  ctx.rotate(left ? -0.07 : 0.07);
+  ctx.scale(pop, pop);
+  ctx.textAlign = 'center';
+  ctx.font = '900 60px system-ui, sans-serif';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = 'rgba(10,30,36,0.85)';
+  ctx.strokeText('PARRY!', 0, 0);
+  ctx.fillStyle = '#aefcff';
+  ctx.fillText('PARRY!', 0, 0);
+  ctx.font = '700 19px system-ui, sans-serif';
+  ctx.fillStyle = '#fff7ea';
+  ctx.fillText(`${defender.name} READ IT — NO DAMAGE`, 0, 32);
+  ctx.restore();
+}
+
 export function drawBanner(ctx, text, sub, scale = 1) {
   ctx.save();
   ctx.translate(VIEW_WIDTH / 2, 330);
@@ -174,10 +199,10 @@ export function drawTitleScreen(ctx, time, cpuMode) {
   ctx.fillText('CLASH', VIEW_WIDTH / 2, 282);
   ctx.fillStyle = '#fff7ea';
   ctx.font = '600 23px system-ui, sans-serif';
-  ctx.fillText('Three guardian spirits. One sky-temple. First to win 2 rounds.', VIEW_WIDTH / 2, 326);
+  ctx.fillText('Four guardian spirits. Two arenas. First to win 2 rounds.', VIEW_WIDTH / 2, 326);
   ctx.font = '700 21px system-ui, sans-serif';
   ctx.fillStyle = '#d8c2ff';
-  ctx.fillText('KIRA the Ember Vixen  ·  VESPER the Dusk Herald  ·  BORO the Basalt Warden', VIEW_WIDTH / 2, 358);
+  ctx.fillText('KIRA the Ember Vixen  ·  SABLE the Thorn Duelist  ·  VESPER the Dusk Herald  ·  BORO the Basalt Warden', VIEW_WIDTH / 2, 358);
 
   controlsCard(ctx, 130, 384, 'PLAYER 1', CONTROL_LABELS.p1, '#ffb35c');
   controlsCard(ctx, 750, 384, 'PLAYER 2', CONTROL_LABELS.p2, '#7fc9ae');
@@ -191,13 +216,13 @@ export function drawTitleScreen(ctx, time, cpuMode) {
   ctx.font = '600 17px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,247,234,0.78)';
   ctx.fillText(`C — mode: ${cpuMode ? '1 PLAYER vs CPU' : '2 PLAYERS, ONE KEYBOARD'}      ·      M mutes the sound`, VIEW_WIDTH / 2, 726);
-  ctx.fillText('Blocking chips damage · five moves each: light, heavy, special, low, air', VIEW_WIDTH / 2, 752);
+  ctx.fillText('Block right as a blow lands to parry it — no damage, attacker staggers', VIEW_WIDTH / 2, 752);
 }
 
 // The character-select cards: one per roster fighter, in ROSTER order.
 // main.js stands a preview fighter on each card's floor line.
 export const SELECT_CARDS = ROSTER.map((kind, i) => ({
-  kind, x: 100 + i * 380, y: 190, w: 340, h: 470, floor: 508,
+  kind, x: 60 + i * 300, y: 190, w: 280, h: 470, floor: 508,
 }));
 
 function statBar(ctx, x, y, label, value, color) {
@@ -295,6 +320,11 @@ export function drawSelectScreen(ctx, match, time, drawPreview) {
     }
   }
 
+  const stageName = (STAGES.find((s) => s.id === match.stage) || STAGES[0]).name;
+  ctx.font = '700 19px system-ui, sans-serif';
+  ctx.fillStyle = '#8be9e0';
+  ctx.textAlign = 'center';
+  ctx.fillText(`STAGE: ${stageName.toUpperCase()} — press S to switch arena`, VIEW_WIDTH / 2, 688);
   ctx.font = '700 20px system-ui, sans-serif';
   ctx.fillStyle = '#fff7ea';
   ctx.textAlign = 'center';
